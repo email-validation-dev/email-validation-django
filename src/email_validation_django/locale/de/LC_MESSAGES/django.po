@@ -1,0 +1,22 @@
+msgid ""
+msgstr ""
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "This address cannot receive email. Please check it for typos."
+msgstr "Diese Adresse kann keine E-Mails empfangen. Bitte auf Tippfehler prüfen."
+
+msgid "Please use a permanent email address, not a disposable one."
+msgstr "Bitte eine dauerhafte E-Mail-Adresse angeben, keine Wegwerfadresse."
+
+msgid "We could not confirm that this address can receive email. Please use another address."
+msgstr "Es ließ sich nicht bestätigen, dass diese Adresse E-Mails empfangen kann. Bitte eine andere Adresse angeben."
+
+msgid "We could not confirm that this address can receive email. Please try again or use another address."
+msgstr "Es ließ sich nicht bestätigen, dass diese Adresse E-Mails empfangen kann. Bitte erneut versuchen oder eine andere Adresse angeben."
+
+msgid "We could not check this address right now. Please try again in a moment."
+msgstr "Diese Adresse kann gerade nicht geprüft werden. Bitte gleich noch einmal versuchen."
