@@ -12,6 +12,9 @@ msgstr "Este endereço não pode receber e-mails. Verifique se há erros de digi
 msgid "Please use a permanent email address, not a disposable one."
 msgstr "Use um endereço de e-mail permanente, não um descartável."
 
+msgid "Please use a different email address."
+msgstr "Use outro endereço de e-mail."
+
 msgid "We could not confirm that this address can receive email. Please use another address."
 msgstr "Não conseguimos confirmar que este endereço pode receber e-mails. Use outro endereço."
 

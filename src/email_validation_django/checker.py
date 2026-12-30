@@ -32,8 +32,13 @@ US_BASE_URL = "https://api.email-validation.org"
 EU_BASE_URL = "https://api-eu.email-validation.org"
 #: The verdict when the check could not finish and the validator fails closed.
 UNAVAILABLE = "unavailable"
+#: The verdict for a ``valid`` address that fails only for its action (``STOP_ON_REMOVE``).
+REFUSED = "refused"
 #: How an ``invalid`` is kept in the cache.
 _KEPT_INVALID = "invalid.2"
+#: Behind the status in the cache where a validator stops on remove: the action was looked at, and was it ``remove``.
+_KEPT_ACTION = ".3"
+_KEPT_REMOVE = ".3.remove"
 #: A full mailbox and a ``catch_all`` may soon be another answer: kept this long at most, whatever ``CACHE_TTL`` says.
 ASK_AGAIN_S = 86_400
 
@@ -46,6 +51,8 @@ DEFAULTS: dict[str, Any] = {
     "FAIL_ON": ["invalid"],
     # also fail disposable (throwaway) addresses
     "BLOCK_DISPOSABLE": False,
+    # True: also fail every address whose action is ``remove``, whatever its status (a known spam trap is ``valid``)
+    "STOP_ON_REMOVE": False,
     # a check that cannot finish (timeout, no connection, 5xx or 429, no credits, no key) passes and logs a warning
     "FAIL_OPEN": True,
     # seconds the API may spend (5 to 15), and seconds this app waits: a few above it
@@ -139,13 +146,19 @@ def cache_key(email: str, base_url: str | None = None) -> str:
     return "email-validation:" + hashlib.sha256(f"{base}|{normalise(email)}".encode()).hexdigest()
 
 
-def _from_kept(kept: object, email: str) -> str | None:
-    """The status a kept entry gives, or None: a plain ``invalid`` is asked for again where it may be."""
+def _from_kept(kept: object, email: str) -> tuple[str, bool | None] | None:
+    """The status a kept entry gives and whether its action was ``remove`` (None: nobody looked), or None: a plain
+    ``invalid`` is asked for again where it may be."""
+    if not isinstance(kept, str):
+        return None
+    for status in ("valid", *FAILABLE):
+        if kept in (status + _KEPT_ACTION, status + _KEPT_REMOVE):
+            return status, kept == status + _KEPT_REMOVE
     if kept == _KEPT_INVALID:
-        return "invalid"
+        return "invalid", None
     if kept == "invalid" and re.search(r"[Kk`].*@", email, re.DOTALL):
         return None
-    return kept if isinstance(kept, str) and kept in ("valid", *FAILABLE) else None
+    return (kept, None) if kept in ("valid", *FAILABLE) else None
 
 
 def statuses(fail_on: Iterable[str]) -> tuple[str, ...]:
@@ -173,9 +186,22 @@ def _well_formed(email: str) -> bool:
     return True
 
 
-def verdict(value: object, fail_on: Iterable[str] | None = None, fail_open: bool | None = None) -> str | None:
-    """None when the value passes; else a failing status, or ``unavailable``."""
+def on_remove(value: bool | None) -> bool | None:
+    if value is not None and not isinstance(value, bool):
+        raise TypeError("email-validation: stop_on_remove must be True or False")
+    return value
+
+
+def verdict(
+    value: object,
+    fail_on: Iterable[str] | None = None,
+    fail_open: bool | None = None,
+    stop_on_remove: bool | None = None,
+) -> str | None:
+    """None when the value passes; else a failing status, ``refused`` (a ``valid`` address, only for its action), or
+    ``unavailable``."""
     given = None if fail_on is None else statuses(fail_on)  # a mistake in the code that calls this is raised
+    removes = None if stop_on_remove is None else on_remove(stop_on_remove)  # so is this one
     if value is None:
         return None  # empty is the field's ``required`` decision
     if not isinstance(value, str):
@@ -189,20 +215,49 @@ def verdict(value: object, fail_on: Iterable[str] | None = None, fail_open: bool
         if fail_open is None:
             lets_through = bool(cfg["FAIL_OPEN"])
         failing = default_fail_on(cfg) if given is None else given
-        # not an address by Django's own email check (the one forms.EmailField runs): nothing is sent
+        if removes is None:
+            removes = on_remove(cfg["STOP_ON_REMOVE"]) or False
+        # not an address by Django's own email check (the one forms.EmailField runs): nothing is sent (the API's answer
+        # would be ``invalid`` with the action ``remove``)
         if len(email) > 254 or not _SHAPE.match(email) or not _well_formed(email):
-            return "invalid" if "invalid" in failing else None
-        status = _status(email, cfg, lets_through)
+            return "invalid" if removes or "invalid" in failing else None
+        status, remove = _answer(email, cfg, lets_through, removes, failing)
     except Exception as error:  # noqa: BLE001 - whatever failed here, the address was not checked
         return _unfinished(lets_through, code="internal_error", hint=type(error).__name__)
-    return status if status == UNAVAILABLE or status in failing else None
+    if status == UNAVAILABLE or status in failing:
+        return status
+    # never an unknown result, nor an answer without an action or with one we do not know
+    if removes and remove and status != "unknown":
+        return REFUSED if status == "valid" else status
+    return None
 
 
-def _status(email: str, cfg: dict[str, Any], fail_open: bool) -> str | None:
+def _answer(
+    email: str, cfg: dict[str, Any], fail_open: bool, removes: bool, failing: tuple[str, ...]
+) -> tuple[str | None, bool | None]:
+    """The status and whether the action is ``remove``. With ``removes``, an answer kept by a validator that did not look
+    at the action is asked for again, unless its status fails anyway."""
     key = cache_key(email, cfg["BASE_URL"])
     cached = _from_kept(_remembered(cfg, key), email)
-    if cached is not None:
+    if cached is not None and not (removes and cached[1] is None and cached[0] not in failing):
         return cached
+    result = _checked(email, cfg, fail_open)
+    if not isinstance(result, dict):
+        return result, None
+    status, remove = result["status"], result.get("action") == "remove"
+    # an unknown result may be known a little later, and asking again is free: it is not kept; nor is a status that
+    # is none of ours (only ours are ever read back)
+    if status in ("valid", *FAILABLE) and status != "unknown":
+        soon = status == "catch_all" or result.get("reason") == "mailbox_full"
+        kept = _KEPT_INVALID if status == "invalid" else status
+        if removes:
+            kept = status + (_KEPT_REMOVE if remove else _KEPT_ACTION)
+        _remember(cfg, key, kept, soon)
+    return status, remove
+
+
+def _checked(email: str, cfg: dict[str, Any], fail_open: bool) -> dict[str, Any] | str | None:
+    """The API's result; ``unavailable`` or None for a check that could not finish."""
     api_key: HiddenKey = cfg["API_KEY"]
     if not api_key:
         return _unfinished(fail_open, code="no_api_key")
@@ -226,12 +281,7 @@ def _status(email: str, cfg: dict[str, Any], fail_open: bool) -> str | None:
     status = result.get("status") if isinstance(result, dict) else None
     if not isinstance(status, str):
         return _unfinished(fail_open, code="unexpected_response")
-    # an unknown result may be known a little later, and asking again is free: it is not kept; nor is a status that
-    # is none of ours (only ours are ever read back)
-    if status in ("valid", *FAILABLE) and status != "unknown":
-        soon = status == "catch_all" or result.get("reason") == "mailbox_full"
-        _remember(cfg, key, _KEPT_INVALID if status == "invalid" else status, soon)
-    return status
+    return result
 
 
 def _remembered(cfg: dict[str, Any], key: str) -> Any:

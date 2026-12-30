@@ -14,9 +14,16 @@ from .validators import DeliverableEmailValidator
 class DeliverableEmailFormField(forms.EmailField):
     """``forms.EmailField`` that also fails undeliverable addresses (checked only once the format is valid)."""
 
-    def __init__(self, *, fail_on: Iterable[str] | None = None, fail_open: bool | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        fail_on: Iterable[str] | None = None,
+        fail_open: bool | None = None,
+        stop_on_remove: bool | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
-        self.deliverable = DeliverableEmailValidator(fail_on, fail_open)
+        self.deliverable = DeliverableEmailValidator(fail_on, fail_open, stop_on_remove=stop_on_remove)
 
     def run_validators(self, value: Any) -> None:
         super().run_validators(value)  # a malformed address stops here: nothing is sent
@@ -31,13 +38,21 @@ class DeliverableEmailField(models.EmailField):
     must still be able to save the rest of a profile.
     """
 
-    def __init__(self, *args: Any, fail_on: Iterable[str] | None = None, fail_open: bool | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        fail_on: Iterable[str] | None = None,
+        fail_open: bool | None = None,
+        stop_on_remove: bool | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         # Read once: a generator passed here would be used up by list() and reach the validator empty, so nothing
         # would ever fail (a silent fail-open). The validator gets the same list that deconstruct() writes.
         self.fail_on = None if fail_on is None else list(fail_on)
         self.fail_open = fail_open
-        self.deliverable = DeliverableEmailValidator(self.fail_on, fail_open)
+        self.stop_on_remove = stop_on_remove
+        self.deliverable = DeliverableEmailValidator(self.fail_on, fail_open, stop_on_remove=stop_on_remove)
 
     def run_validators(self, value: Any) -> None:
         super().run_validators(value)  # a malformed address stops here: nothing is sent
@@ -68,4 +83,6 @@ class DeliverableEmailField(models.EmailField):
             kwargs["fail_on"] = self.fail_on
         if self.fail_open is not None:
             kwargs["fail_open"] = self.fail_open
+        if self.stop_on_remove is not None:
+            kwargs["stop_on_remove"] = self.stop_on_remove
         return name, path, args, kwargs

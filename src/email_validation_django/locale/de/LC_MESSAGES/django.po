@@ -12,6 +12,9 @@ msgstr "Diese Adresse kann keine E-Mails empfangen. Bitte auf Tippfehler prüfen
 msgid "Please use a permanent email address, not a disposable one."
 msgstr "Bitte eine dauerhafte E-Mail-Adresse angeben, keine Wegwerfadresse."
 
+msgid "Please use a different email address."
+msgstr "Bitte eine andere E-Mail-Adresse angeben."
+
 msgid "We could not confirm that this address can receive email. Please use another address."
 msgstr "Es ließ sich nicht bestätigen, dass diese Adresse E-Mails empfangen kann. Bitte eine andere Adresse angeben."
 

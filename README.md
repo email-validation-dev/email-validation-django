@@ -33,7 +33,15 @@ pip install email-validation-django
 ```
 
 pip also installs Django and the official Python SDK (`email-validation-sdk`). Set your API key in the environment as
-`EV_API_KEY` (never in code). `INSTALLED_APPS` needs it only for messages in another language than
+`EV_API_KEY` (never in code), and in `settings.py`:
+
+```python
+EMAIL_VALIDATION = {
+    "STOP_ON_REMOVE": True,  # also refuse known spam traps and complainers
+}
+```
+
+`INSTALLED_APPS` needs it only for messages in another language than
 English (below).
 
 ## Settings
@@ -46,11 +54,12 @@ All optional, in `settings.EMAIL_VALIDATION` (a dict):
 | `BASE_URL` | `EV_BASE_URL`, else `https://api.email-validation.org` | `https://api-eu.email-validation.org` for EU data residency (the same key works). Must be `https://` (plain `http://` only to `localhost`, `127.0.0.1` or `[::1]`); otherwise nothing is sent and `FAIL_OPEN` decides. Set but empty counts the same, and the warning names the setting: leave it unset for the default |
 | `FAIL_ON` | `["invalid"]` | the statuses that fail; `catch_all` and `unknown` pass unless listed |
 | `BLOCK_DISPOSABLE` | `False` | also fail `disposable` |
+| `STOP_ON_REMOVE` | `False` | `True`, as above, also fails every result with the action `remove`, whatever its status and whatever `FAIL_ON` says: a known spam trap or complainer is `valid` with `remove`. An `unknown` result never fails by it |
 | `FAIL_OPEN` | `True` | a check that cannot finish passes (see below) |
 | `TIMEOUT` / `CLIENT_TIMEOUT` | `5` / `8` | seconds the API may spend / this app waits |
 | `CACHE` / `CACHE_TTL` | `"default"` / `3600` | the cache alias and seconds a result is kept; a full mailbox and a `catch_all` 24 hours at most |
 
-A validator or field can also take `fail_on=[...]` and `fail_open=...`; `DeliverableEmailValidator(messages={...})`
+A validator or field can also take `fail_on=[...]`, `fail_open=...` and `stop_on_remove=...`; `DeliverableEmailValidator(messages={...})`
 replaces a message.
 
 ## What it does
@@ -71,7 +80,8 @@ replaces a message.
   results are not kept.
 - **Messages** are `gettext_lazy` strings, in English, and in German, Spanish, French and Brazilian Portuguese once
   `"email_validation_django"` is in `INSTALLED_APPS` (your project's own locale files win); their codes are
-  `email_invalid`, `email_disposable`, `email_catch_all`, `email_unknown` and `email_unavailable`. They never show the
+  `email_invalid`, `email_disposable`, `email_refused` (only by `STOP_ON_REMOVE`), `email_catch_all`, `email_unknown`
+  and `email_unavailable`. They never show the
   API's own error text.
 
 ## A shorter wait
